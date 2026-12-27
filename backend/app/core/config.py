@@ -2,6 +2,7 @@ from pathlib import Path
 from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import Field, SecretStr
 
 ENV_FILE = Path(__file__).resolve().parents[3] / ".env"
 
@@ -15,6 +16,7 @@ class Settings(BaseSettings):
 
     app_name: str = "Darkiey AI"
     app_env: Literal["development", "production"]
+    database_url: SecretStr = Field(min_length=1)
 
 
 settings = Settings()
