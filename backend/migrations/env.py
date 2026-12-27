@@ -8,6 +8,8 @@ from sqlalchemy import create_engine
 from backend.app.core.config import ENV_FILE
 from backend.app.database.base import Base
 
+from backend.app import models  # noqa: F401
+
 
 class MigrationSettings(BaseSettings):
     model_config = SettingsConfigDict(env_file=ENV_FILE, extra="ignore")
