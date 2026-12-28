@@ -25,3 +25,7 @@ psycopg==3.3.11
 psycopg-binary==3.3.11
 SQLAlchemy==2.1.10
 tzdata==2026.6
+argon2-cffi==25.1.0
+argon2-cffi-bindings==26.2.0
+cffi==2.1.1
+pycparser==3.12
