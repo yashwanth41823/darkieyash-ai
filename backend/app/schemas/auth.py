@@ -27,3 +27,9 @@ class TokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
     expires_in: int
+
+class CurrentUserResponse(BaseModel):
+    user_id: uuid.UUID
+    organization_id: uuid.UUID
+    email: str
+    role: str

@@ -6,10 +6,13 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from backend.app.security.dependencies import get_current_user
+
 from backend.app.database.session import get_db
 from backend.app.database.tenant import set_tenant
 from backend.app.models import Organization, User
 from backend.app.schemas.auth import (
+    CurrentUserResponse,
     LoginRequest,
     RegisterRequest,
     RegisterResponse,
@@ -74,4 +77,12 @@ def login(data: LoginRequest, db: Annotated[Session, Depends(get_db)]):
     return TokenResponse(
         access_token=create_access_token(account.user_id, account.organization_id),
         expires_in=ACCESS_TOKEN_SECONDS,
+    )
+@router.get("/me", response_model=CurrentUserResponse)
+def read_current_user(user: Annotated[User, Depends(get_current_user)]):
+    return CurrentUserResponse(
+        user_id=user.id,
+        organization_id=user.organization_id,
+        email=user.email,
+        role=user.role.name,
     )
