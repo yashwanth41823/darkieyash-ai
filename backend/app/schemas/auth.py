@@ -25,6 +25,7 @@ class LoginRequest(BaseModel):
 
 class TokenResponse(BaseModel):
     access_token: str
+    refresh_token: str
     token_type: str = "bearer"
     expires_in: int
 
@@ -33,3 +34,6 @@ class CurrentUserResponse(BaseModel):
     organization_id: uuid.UUID
     email: str
     role: str
+    
+class RefreshRequest(BaseModel):
+    refresh_token: SecretStr = Field(min_length=1, max_length=200)

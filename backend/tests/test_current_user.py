@@ -77,3 +77,56 @@ def test_deactivated_user_is_rejected(client, db):
     db.commit()
 
     assert client.get(ME_URL, headers=headers).status_code == 401
+
+REFRESH_URL = "/api/v1/auth/refresh"
+
+
+def login_tokens(client):
+    unique = uuid.uuid4().hex
+    email = f"admin-{unique}@example.com"
+    client.post(
+        "/api/v1/auth/register",
+        json={
+            "organization_name": f"test-{unique}",
+            "email": email,
+            "password": PASSWORD,
+        },
+    )
+    return client.post(
+        "/api/v1/auth/login", json={"email": email, "password": PASSWORD}
+    ).json()
+
+
+def refresh(client, token):
+    return client.post(REFRESH_URL, json={"refresh_token": token})
+
+
+def test_refresh_returns_new_tokens(client, db):
+    old = login_tokens(client)["refresh_token"]
+
+    response = refresh(client, old)
+
+    assert response.status_code == 200
+    assert response.json()["refresh_token"] != old
+
+
+def test_reusing_an_old_refresh_token_revokes_the_session(client, db):
+    old = login_tokens(client)["refresh_token"]
+    new = refresh(client, old).json()["refresh_token"]
+
+    assert refresh(client, old).status_code == 401
+    assert refresh(client, new).status_code == 401
+
+
+def test_logout_revokes_refresh_token(client, db):
+    token = login_tokens(client)["refresh_token"]
+
+    response = client.post("/api/v1/auth/logout", json={"refresh_token": token})
+
+    assert response.status_code == 204
+    assert refresh(client, token).status_code == 401
+
+
+def test_fake_refresh_token_is_rejected(client, db):
+    assert refresh(client, "not-a-token").status_code == 401
+    assert refresh(client, f"{uuid.uuid4()}.made-up").status_code == 401

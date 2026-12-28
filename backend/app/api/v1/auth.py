@@ -1,4 +1,5 @@
 import uuid
+from datetime import datetime, timezone
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -6,19 +7,24 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from backend.app.security.dependencies import get_current_user
-
 from backend.app.database.session import get_db
 from backend.app.database.tenant import set_tenant
 from backend.app.models import Organization, User
 from backend.app.schemas.auth import (
     CurrentUserResponse,
     LoginRequest,
+    RefreshRequest,
     RegisterRequest,
     RegisterResponse,
     TokenResponse,
 )
+from backend.app.security.dependencies import get_current_user
 from backend.app.security.passwords import hash_password, verify_password
+from backend.app.security.refresh import (
+    find_refresh_token,
+    issue_refresh_token,
+    revoke_family,
+)
 from backend.app.security.tokens import ACCESS_TOKEN_SECONDS, create_access_token
 
 ORGANIZATION_ADMIN_ROLE_ID = 2
@@ -59,6 +65,7 @@ def register(data: RegisterRequest, db: Annotated[Session, Depends(get_db)]):
 
     return response
 
+
 @router.post("/login", response_model=TokenResponse)
 def login(data: LoginRequest, db: Annotated[Session, Depends(get_db)]):
     account = db.execute(
@@ -74,10 +81,18 @@ def login(data: LoginRequest, db: Annotated[Session, Depends(get_db)]):
     if account is None or not password_ok or not account.is_active:
         raise HTTPException(status_code=401, detail="Incorrect email or password")
 
+    refresh_token = issue_refresh_token(
+        db, account.user_id, account.organization_id
+    )
+    db.commit()
+
     return TokenResponse(
         access_token=create_access_token(account.user_id, account.organization_id),
+        refresh_token=refresh_token,
         expires_in=ACCESS_TOKEN_SECONDS,
     )
+
+
 @router.get("/me", response_model=CurrentUserResponse)
 def read_current_user(user: Annotated[User, Depends(get_current_user)]):
     return CurrentUserResponse(
@@ -86,3 +101,44 @@ def read_current_user(user: Annotated[User, Depends(get_current_user)]):
         email=user.email,
         role=user.role.name,
     )
+
+
+@router.post("/refresh", response_model=TokenResponse)
+def refresh(data: RefreshRequest, db: Annotated[Session, Depends(get_db)]):
+    invalid = HTTPException(status_code=401, detail="Invalid refresh token")
+    stored = find_refresh_token(db, data.refresh_token.get_secret_value())
+
+    if stored is None:
+        raise invalid
+
+    if stored.revoked_at is not None:
+        # An old token came back, so it may have been stolen.
+        revoke_family(db, stored.family_id)
+        db.commit()
+        raise invalid
+
+    user = db.get(User, stored.user_id)
+    now = datetime.now(timezone.utc)
+
+    if stored.expires_at <= now or user is None or not user.is_active:
+        raise invalid
+
+    stored.revoked_at = now
+    user_id, organization_id = user.id, user.organization_id
+    new_token = issue_refresh_token(db, user_id, organization_id, stored.family_id)
+    db.commit()
+
+    return TokenResponse(
+        access_token=create_access_token(user_id, organization_id),
+        refresh_token=new_token,
+        expires_in=ACCESS_TOKEN_SECONDS,
+    )
+
+
+@router.post("/logout", status_code=204)
+def logout(data: RefreshRequest, db: Annotated[Session, Depends(get_db)]):
+    stored = find_refresh_token(db, data.refresh_token.get_secret_value())
+
+    if stored is not None:
+        revoke_family(db, stored.family_id)
+        db.commit()
