@@ -1,0 +1,19 @@
+import uuid
+from typing import Annotated
+
+from pydantic import BaseModel, EmailStr, Field, SecretStr, StringConstraints
+
+
+class RegisterRequest(BaseModel):
+    organization_name: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=2, max_length=200)
+    ]
+    email: EmailStr
+    password: SecretStr = Field(min_length=12, max_length=128)
+
+
+class RegisterResponse(BaseModel):
+    user_id: uuid.UUID
+    organization_id: uuid.UUID
+    email: str
+    role: str
