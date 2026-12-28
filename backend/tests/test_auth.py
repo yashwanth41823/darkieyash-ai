@@ -1,4 +1,5 @@
 import uuid
+import jwt
 
 import pytest
 from sqlalchemy import select
@@ -8,6 +9,7 @@ from backend.app.database.session import engine, get_db
 from backend.app.database.tenant import set_tenant
 from backend.app.main import app
 from backend.app.models import User
+from backend.app.security.tokens import create_access_token, decode_access_token
 
 URL = "/api/v1/auth/register"
 PASSWORD = "example-password-123"
@@ -75,3 +77,43 @@ def test_client_cannot_choose_its_own_role(client, db):
     response = client.post(URL, json=data)
 
     assert response.json()["role"] == "organization_admin"
+
+LOGIN_URL = "/api/v1/auth/login"
+
+
+def test_login_returns_token_for_the_right_user(client, db):
+    data = new_registration()
+    registered = client.post(URL, json=data).json()
+
+    response = client.post(
+        LOGIN_URL, json={"email": data["email"], "password": PASSWORD}
+    )
+
+    assert response.status_code == 200
+    claims = decode_access_token(response.json()["access_token"])
+    assert claims["sub"] == registered["user_id"]
+    assert claims["org"] == registered["organization_id"]
+
+
+def test_wrong_password_and_unknown_email_look_the_same(client, db):
+    data = new_registration()
+    client.post(URL, json=data)
+
+    wrong_password = client.post(
+        LOGIN_URL, json={"email": data["email"], "password": "wrong-password"}
+    )
+    unknown_email = client.post(
+        LOGIN_URL, json={"email": "nobody@example.com", "password": PASSWORD}
+    )
+
+    assert wrong_password.status_code == unknown_email.status_code == 401
+    assert wrong_password.json() == unknown_email.json()
+
+
+def test_altered_token_is_rejected():
+    token = create_access_token(uuid.uuid4(), uuid.uuid4())
+    header, payload, signature = token.split(".")
+    forged_signature = ("A" if signature[0] != "A" else "B") + signature[1:]
+
+    with pytest.raises(jwt.InvalidTokenError):
+        decode_access_token(f"{header}.{payload}.{forged_signature}")

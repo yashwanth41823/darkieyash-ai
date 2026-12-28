@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     app_name: str = "Darkiey AI"
     app_env: Literal["development", "production"]
     database_url: SecretStr = Field(min_length=1)
+    secret_key: SecretStr = Field(min_length=32)
 
 
 settings = Settings()
