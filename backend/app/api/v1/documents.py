@@ -4,14 +4,16 @@ from datetime import datetime, timezone
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from backend.app.core.config import settings
 from backend.app.database.session import get_db
+from backend.app.ingestion.chunking import clean_text, split_into_chunks
 from backend.app.ingestion.storage import save_file
 from backend.app.ingestion.validation import InvalidFile, clean_filename, validate_txt
-from backend.app.models import Document, User
-from backend.app.schemas.documents import DocumentResponse
+from backend.app.models import Document, DocumentChunk, User
+from backend.app.schemas.documents import ChunkResponse, DocumentResponse
 from backend.app.security.audit import record
 from backend.app.security.dependencies import get_current_user
 from backend.app.security.documents import readable_documents
@@ -68,6 +70,18 @@ def upload_document(
             created_at=response.created_at,
         )
     )
+    db.flush()  # The document must exist before its chunks.
+
+    text = clean_text(content.decode("utf-8-sig"))
+    for index, chunk in enumerate(split_into_chunks(text)):
+        db.add(
+            DocumentChunk(
+                organization_id=user.organization_id,
+                document_id=response.id,
+                chunk_index=index,
+                content=chunk,
+            )
+        )
     record(db, user.organization_id, user.id, "document_uploaded", response.id)
 
     path = save_file(user.organization_id, response.id, content)
@@ -90,4 +104,26 @@ def list_documents(
     return [
         DocumentResponse.model_validate(document, from_attributes=True)
         for document in db.scalars(query)
+    ]
+
+
+@router.get("/{document_id}/chunks", response_model=list[ChunkResponse])
+def list_chunks(
+    document_id: uuid.UUID,
+    user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+):
+    # Check access to the document before returning any of its text.
+    allowed = readable_documents(user).where(Document.id == document_id)
+    if db.scalar(allowed) is None:
+        raise HTTPException(status_code=404, detail="Document not found")
+
+    query = (
+        select(DocumentChunk)
+        .where(DocumentChunk.document_id == document_id)
+        .order_by(DocumentChunk.chunk_index)
+    )
+    return [
+        ChunkResponse.model_validate(chunk, from_attributes=True)
+        for chunk in db.scalars(query)
     ]

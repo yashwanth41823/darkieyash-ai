@@ -11,3 +11,7 @@ class DocumentResponse(BaseModel):
     size_bytes: int
     uploaded_by: uuid.UUID
     created_at: datetime
+
+class ChunkResponse(BaseModel):
+    chunk_index: int
+    content: str

@@ -8,6 +8,7 @@ from sqlalchemy import (
     ForeignKey,
     ForeignKeyConstraint,
     String,
+    Text,
     UniqueConstraint,
     func,
 )
@@ -65,3 +66,23 @@ class DocumentPermission(Base):
     document_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), primary_key=True)
     organization_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("organizations.id"))
+
+class DocumentChunk(Base):
+    """A small piece of a document's text, used later for search."""
+
+    __tablename__ = "document_chunks"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["organization_id", "document_id"],
+            ["documents.organization_id", "documents.id"],
+            ondelete="CASCADE",
+        ),
+        UniqueConstraint("document_id", "chunk_index"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    organization_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("organizations.id"))
+    document_id: Mapped[uuid.UUID]
+    chunk_index: Mapped[int]
+    content: Mapped[str] = mapped_column(Text)
+    page_number: Mapped[int | None]
