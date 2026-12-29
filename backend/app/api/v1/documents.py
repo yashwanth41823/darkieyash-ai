@@ -10,8 +10,9 @@ from sqlalchemy.orm import Session
 from backend.app.core.config import settings
 from backend.app.database.session import get_db
 from backend.app.ingestion.chunking import clean_text, split_into_chunks
+from backend.app.ingestion.extraction import extract_file
 from backend.app.ingestion.storage import save_file
-from backend.app.ingestion.validation import InvalidFile, clean_filename, validate_txt
+from backend.app.ingestion.validation import InvalidFile, clean_filename
 from backend.app.models import Document, DocumentChunk, User
 from backend.app.schemas.documents import ChunkResponse, DocumentResponse
 from backend.app.security.audit import record
@@ -44,7 +45,7 @@ def upload_document(
     content = file.file.read(settings.max_upload_bytes + 1)
 
     try:
-        validate_txt(filename, content, settings.max_upload_bytes)
+        extracted = extract_file(filename, content, settings.max_upload_bytes)
     except InvalidFile as error:
         raise HTTPException(status_code=400, detail=str(error))
 
@@ -64,7 +65,7 @@ def upload_document(
             department_id=user.department_id,
             visibility=visibility,
             filename=filename,
-            content_type="text/plain",
+            content_type=extracted.content_type,
             size_bytes=response.size_bytes,
             sha256=hashlib.sha256(content).hexdigest(),
             created_at=response.created_at,
@@ -72,19 +73,24 @@ def upload_document(
     )
     db.flush()  # The document must exist before its chunks.
 
-    text = clean_text(content.decode("utf-8-sig"))
-    for index, chunk in enumerate(split_into_chunks(text)):
+    pieces = [
+        (page_number, chunk)
+        for page_number, text in extracted.pages
+        for chunk in split_into_chunks(clean_text(text))
+    ]
+    for index, (page_number, chunk) in enumerate(pieces):
         db.add(
             DocumentChunk(
                 organization_id=user.organization_id,
                 document_id=response.id,
                 chunk_index=index,
                 content=chunk,
+                page_number=page_number,
             )
         )
     record(db, user.organization_id, user.id, "document_uploaded", response.id)
 
-    path = save_file(user.organization_id, response.id, content)
+    path = save_file(user.organization_id, response.id, content, extracted.suffix)
     try:
         db.commit()
     except Exception:

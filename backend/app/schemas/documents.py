@@ -15,3 +15,4 @@ class DocumentResponse(BaseModel):
 class ChunkResponse(BaseModel):
     chunk_index: int
     content: str
+    page_number: int | None

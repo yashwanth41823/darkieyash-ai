@@ -72,9 +72,13 @@ def test_upload_creates_chunks(client, db):
     document_id = upload(client, admin, b"Employees get 18 days of paid leave.")
 
     response = client.get(f"{API}/documents/{document_id}/chunks", headers=admin)
-
+   
     assert response.json() == [
-        {"chunk_index": 0, "content": "Employees get 18 days of paid leave."}
+        {
+            "chunk_index": 0,
+            "content": "Employees get 18 days of paid leave.",
+            "page_number": None,
+        }
     ]
 
 
