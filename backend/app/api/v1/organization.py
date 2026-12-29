@@ -7,13 +7,15 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from backend.app.database.session import get_db
-from backend.app.models import Department, User
+from backend.app.models import AuditLog, Department, User
 from backend.app.schemas.organization import (
+    AuditLogResponse,
     DepartmentCreate,
     DepartmentResponse,
     UserCreate,
     UserResponse,
 )
+from backend.app.security.audit import record
 from backend.app.security.dependencies import get_current_user
 from backend.app.security.passwords import hash_password
 from backend.app.security.roles import ROLE_IDS, require_role
@@ -39,6 +41,7 @@ def create_department(
     )
 
     try:
+        record(db, admin.organization_id, admin.id, "department_created", response.id)
         db.commit()
     except IntegrityError:
         db.rollback()
@@ -89,9 +92,24 @@ def create_user(
     )
 
     try:
+        record(db, admin.organization_id, admin.id, "user_created", response.id)
         db.commit()
     except IntegrityError:
         db.rollback()
         raise HTTPException(status_code=409, detail="Email is unavailable")
 
     return response
+
+
+@router.get("/audit-logs", response_model=list[AuditLogResponse])
+def list_audit_logs(
+    admin: Annotated[User, Depends(require_admin)],
+    db: Annotated[Session, Depends(get_db)],
+):
+    query = (
+        select(AuditLog)
+        .where(AuditLog.organization_id == admin.organization_id)
+        .order_by(AuditLog.created_at.desc())
+        .limit(100)
+    )
+    return db.scalars(query).all()

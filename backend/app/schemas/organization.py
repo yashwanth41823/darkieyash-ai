@@ -1,5 +1,6 @@
 import uuid
 from typing import Annotated, Literal
+from datetime import datetime
 
 from pydantic import BaseModel, EmailStr, Field, SecretStr, StringConstraints
 
@@ -29,3 +30,9 @@ class UserResponse(BaseModel):
     email: str
     role: str
     department_id: uuid.UUID | None
+
+class AuditLogResponse(BaseModel):
+    action: str
+    actor_user_id: uuid.UUID
+    target_id: uuid.UUID | None
+    created_at: datetime

@@ -18,6 +18,7 @@ from backend.app.schemas.auth import (
     RegisterResponse,
     TokenResponse,
 )
+from backend.app.security.audit import record
 from backend.app.security.dependencies import get_current_user
 from backend.app.security.passwords import hash_password, verify_password
 from backend.app.security.refresh import (
@@ -55,6 +56,7 @@ def register(data: RegisterRequest, db: Annotated[Session, Depends(get_db)]):
     db.add(user)
 
     try:
+        record(db, organization.id, user.id, "organization_registered")
         db.commit()
     except IntegrityError:
         db.rollback()
@@ -79,11 +81,16 @@ def login(data: LoginRequest, db: Annotated[Session, Depends(get_db)]):
     )
 
     if account is None or not password_ok or not account.is_active:
+        if account is not None:
+            set_tenant(db, account.organization_id)
+            record(db, account.organization_id, account.user_id, "login_failed")
+            db.commit()
         raise HTTPException(status_code=401, detail="Incorrect email or password")
 
     refresh_token = issue_refresh_token(
         db, account.user_id, account.organization_id
     )
+    record(db, account.organization_id, account.user_id, "login_succeeded")
     db.commit()
 
     return TokenResponse(
@@ -114,6 +121,7 @@ def refresh(data: RefreshRequest, db: Annotated[Session, Depends(get_db)]):
     if stored.revoked_at is not None:
         # An old token came back, so it may have been stolen.
         revoke_family(db, stored.family_id)
+        record(db, stored.organization_id, stored.user_id, "refresh_token_reused")
         db.commit()
         raise invalid
 
