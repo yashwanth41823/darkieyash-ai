@@ -18,6 +18,8 @@ class Settings(BaseSettings):
     app_env: Literal["development", "production"]
     database_url: SecretStr = Field(min_length=1)
     secret_key: SecretStr = Field(min_length=32)
+    storage_dir: Path = ENV_FILE.parent / "storage"
+    max_upload_bytes: int = 5 * 1024 * 1024
 
 
 settings = Settings()

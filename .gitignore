@@ -32,3 +32,6 @@ Thumbs.db
 # Testing and coverage
 .coverage
 htmlcov/
+
+# Uploaded documents
+storage/

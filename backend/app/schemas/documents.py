@@ -1,0 +1,13 @@
+import uuid
+from datetime import datetime
+
+from pydantic import BaseModel
+
+
+class DocumentResponse(BaseModel):
+    id: uuid.UUID
+    filename: str
+    visibility: str
+    size_bytes: int
+    uploaded_by: uuid.UUID
+    created_at: datetime
