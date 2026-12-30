@@ -16,3 +16,9 @@ def save_file(
     path = folder / f"{document_id}{suffix}"
     path.write_bytes(content)
     return path
+
+
+def delete_file(organization_id: uuid.UUID, document_id: uuid.UUID) -> None:
+    folder = settings.storage_dir / str(organization_id)
+    for path in folder.glob(f"{document_id}.*"):
+        path.unlink(missing_ok=True)
