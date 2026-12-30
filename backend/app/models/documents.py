@@ -7,10 +7,12 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
+    Index,
     String,
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -33,6 +35,14 @@ class Document(Base):
             "visibility <> 'department' OR department_id IS NOT NULL",
             name="department_required",
         ),
+        UniqueConstraint("family_id", "version"),
+        # Only one version of a document can be the latest.
+        Index(
+            "uq_documents_latest_family",
+            "family_id",
+            unique=True,
+            postgresql_where=text("is_latest"),
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
@@ -49,6 +59,12 @@ class Document(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+    # All versions of one document share a family_id: the first version's id.
+    family_id: Mapped[uuid.UUID] = mapped_column(
+        default=lambda context: context.get_current_parameters()["id"]
+    )
+    version: Mapped[int] = mapped_column(default=1, server_default="1")
+    is_latest: Mapped[bool] = mapped_column(default=True, server_default=text("true"))
 
 
 class DocumentPermission(Base):
@@ -66,6 +82,7 @@ class DocumentPermission(Base):
     document_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), primary_key=True)
     organization_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("organizations.id"))
+
 
 class DocumentChunk(Base):
     """A small piece of a document's text, used later for search."""
