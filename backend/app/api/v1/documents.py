@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from backend.app.core.config import settings
@@ -49,6 +49,16 @@ def upload_document(
     except InvalidFile as error:
         raise HTTPException(status_code=400, detail=str(error))
 
+    fingerprint = hashlib.sha256(content).hexdigest()
+    # Compare only with your own uploads and files shared with everyone, so the
+    # answer never reveals that someone else has a private copy.
+    duplicate = readable_documents(user).where(
+        Document.sha256 == fingerprint,
+        or_(Document.uploaded_by == user.id, Document.visibility == "organization"),
+    )
+    if db.scalars(duplicate.limit(1)).first() is not None:
+        raise HTTPException(status_code=409, detail="This file is already uploaded")
+
     response = DocumentResponse(
         id=uuid.uuid4(),
         filename=filename,
@@ -67,7 +77,7 @@ def upload_document(
             filename=filename,
             content_type=extracted.content_type,
             size_bytes=response.size_bytes,
-            sha256=hashlib.sha256(content).hexdigest(),
+            sha256=fingerprint,
             created_at=response.created_at,
         )
     )
