@@ -11,6 +11,14 @@ from backend.app.database.session import engine, get_db
 from backend.app.main import app
 
 
+@pytest.fixture(autouse=True)
+def no_real_virus_scanner(monkeypatch):
+    """Tests run without ClamAV. Scanning has its own tests."""
+    monkeypatch.setattr(
+        "backend.app.api.v1.documents.scan_for_malware", lambda content: None
+    )
+
+
 @pytest.fixture
 def client():
     return TestClient(app)

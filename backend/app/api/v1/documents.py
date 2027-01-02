@@ -11,6 +11,11 @@ from backend.app.core.config import settings
 from backend.app.database.session import get_db
 from backend.app.ingestion.chunking import clean_text, split_into_chunks
 from backend.app.ingestion.extraction import extract_file
+from backend.app.ingestion.scanner import (
+    MalwareFound,
+    ScannerUnavailable,
+    scan_for_malware,
+)
 from backend.app.ingestion.storage import save_file
 from backend.app.ingestion.validation import InvalidFile, clean_filename
 from backend.app.models import Document, DocumentChunk, DocumentPermission, User
@@ -62,6 +67,17 @@ def upload_document(
     filename = clean_filename(file.filename or "")
     # Read one byte past the limit, which is enough to know it is too big.
     content = file.file.read(settings.max_upload_bytes + 1)
+
+    # Scan before any other code opens the file.
+    try:
+        scan_for_malware(content)
+    except MalwareFound:
+        record(db, user.organization_id, user.id, "malware_blocked")
+        db.commit()
+        raise HTTPException(status_code=400, detail="The file failed the virus scan")
+    except ScannerUnavailable:
+        # Refuse the file rather than accept it without scanning.
+        raise HTTPException(status_code=503, detail="Virus scanner is not available")
 
     try:
         extracted = extract_file(filename, content, settings.max_upload_bytes)
